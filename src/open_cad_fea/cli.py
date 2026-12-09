@@ -15,6 +15,8 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from open_cad_fea.agent.loop import run_benchmark_selfheal_suite
+from open_cad_fea.agent.policies import OpenAICompatLLMPolicy, PhysicsDiagnosticPolicy
 from open_cad_fea.bench.grader import (
     grade_resumable_suite,
     grade_step_submission,
@@ -594,6 +596,71 @@ def bench_grade_cmd(
             issues or "-",
         )
     console.print(t)
+
+
+@app.command("mcp-serve")
+def mcp_serve_cmd() -> None:
+    """Start the standard open-cad-fea MCP Server over stdio transport."""
+    from open_cad_fea.mcp.server import main as mcp_main
+
+    mcp_main()
+
+
+@app.command("bench-selfheal")
+def bench_selfheal_cmd(
+    policy: Annotated[
+        str, typer.Option("--policy", help="Repair policy: physics | openai-compat")
+    ] = "physics",
+    model: Annotated[
+        str, typer.Option("--model", help="Model name when --policy openai-compat")
+    ] = "gpt-4o-mini",
+    api_base: Annotated[
+        str | None, typer.Option("--api-base", help="OpenAI-compatible base URL")
+    ] = None,
+    max_iters: Annotated[
+        int, typer.Option("--max-iters", help="Circuit breaker max iterations per task")
+    ] = 4,
+    out: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Output directory")
+    ] = None,
+) -> None:
+    """Run closed-loop self-healing evaluation across all 15 cad-fea-bench v1.0 tasks."""
+    out_dir = out or (get_project_root() / "runs" / f"selfheal_{policy}")
+    active_policy = (
+        PhysicsDiagnosticPolicy()
+        if policy == "physics"
+        else OpenAICompatLLMPolicy(model=model, api_base=api_base)
+    )
+    console.print(
+        f"[bold cyan]Running Closed-Loop Self-Healing Benchmark ({active_policy.name})[/bold cyan] "
+        f"-> {out_dir} (max_iters={max_iters})"
+    )
+    summary = run_benchmark_selfheal_suite(out_dir, policy=active_policy, max_iters=max_iters)
+
+    t = Table(
+        title=(
+            f"Closed-Loop Self-Healing Result — Pass@1: {summary.pass_at_1_rate_pct:.1f}% "
+            f"-> Closed-Loop: {summary.closed_loop_rate_pct:.1f}% (+{summary.pass_rate_lift_pp:.1f} pp)"
+        )
+    )
+    t.add_column("Task")
+    t.add_column("Pass@1")
+    t.add_column("Final")
+    t.add_column("Iters")
+    t.add_column("Iter 0 Issue -> Final Status")
+    for tr in summary.trajectories:
+        t0_issue = "; ".join([*tr.traces[0].fatal_flaws, *tr.traces[0].soft_violations])[:55] or "PASS"
+        tf = tr.traces[-1]
+        final_s = f"{tf.mass_g:.1f}g SF={tf.sf_p995:.2f}" if (tf.mass_g and tf.sf_p995) else "ERR"
+        t.add_row(
+            tr.task_id,
+            "[green]PASS[/green]" if tr.pass_at_1 else "[red]FAIL[/red]",
+            "[green]PASS[/green]" if tr.closed_loop_passed else "[red]FAIL[/red]",
+            str(tr.iterations_used),
+            f"{t0_issue} -> {final_s}",
+        )
+    console.print(t)
+    console.print(f"Report -> {summary.report_md_path} | Chart -> {summary.chart_path}")
 
 
 if __name__ == "__main__":

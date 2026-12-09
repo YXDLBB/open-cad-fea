@@ -1,8 +1,8 @@
-# open-cad-fea
+# open-cad-fea (`v0.5.0`)
 
-Deterministic, headless open-source **Code-CAD + FEA + Optimization** kernel engineered for automated structural verification, multi-objective lightweighting, and AI-in-the-loop mechanical engineering.
+Deterministic, headless open-source **Code-CAD + FEA + Optimization + MCP Self-Healing** kernel engineered for automated structural verification, multi-objective lightweighting, and physics-verifiable AI engineering.
 
-## Physics-Verified Accuracy (`v0.1.5`, `C3D10` Quadratic Tets)
+## 1. Physics-Verified Accuracy (`C3D10` Quadratic Tets — Max Error `0.209%`)
 
 Every release is automatically verified against closed-form solid mechanics theory via GPL-isolated `Gmsh` & `CalculiX` workers (acceptance gate `< 5.0%`; full report in [`docs/ANALYTICAL_VERIFICATION_REPORT.md`](docs/ANALYTICAL_VERIFICATION_REPORT.md)):
 
@@ -17,21 +17,27 @@ Every release is automatically verified against closed-form solid mechanics theo
 
 ![Analytical Verification Error Summary](docs/assets/analytical_error_summary.png)
 
-## Two-Stage Lightweighting Optimization (`v0.2.0`)
+## 2. Two-Stage Optuna Lightweighting (`-42.05%` Mass, `2.98%` Mesh-Indep PASS)
 
-On the heavy-load servo L-bracket (`-1400 N` pull + `-900 N` overhung load + `42 N·m` RBE3 torque, `SF ≥ 2.50`, `disp ≤ 0.35 mm`, `f1 ≥ 2500 Hz`), 50 Optuna constrained TPE trials + automatic `C3D10` mesh-independence verification achieved **-42.05% mass reduction** (`189.0 g → 109.5 g`, `SF = 3.17`, `disp = 0.321 mm`, `f1 = 3035.9 Hz`, refined `C3D10` stress deviation **`2.98% < 3.0%`**). Full report: [`docs/W3_L_BRACKET_OPTIMIZATION_REPORT.md`](docs/W3_L_BRACKET_OPTIMIZATION_REPORT.md).
+On the heavy-load servo L-bracket (`-1400 N` pull + `-900 N` overhung load + `42 N·m` RBE3 torque, `SF ≥ 2.50`, `disp ≤ 0.35 mm`, `f1 ≥ 2500 Hz`), 50 Optuna constrained TPE trials + Stage-3 refined `C3D10` mesh-independence verification achieved **-42.05% mass reduction** (`189.0 g → 109.5 g`, `SF = 3.17`, `disp = 0.321 mm`, `f1 = 3035.9 Hz`, refined `C3D10` stress deviation **`2.98% < 3.0%`**). Full report: [`docs/W3_L_BRACKET_OPTIMIZATION_REPORT.md`](docs/W3_L_BRACKET_OPTIMIZATION_REPORT.md).
 
 ![W3 Pareto Front and Convergence](docs/assets/w3_pareto_and_convergence.png)
 
-## Key Design Principles
-- **Deterministic B-Rep Geometry + Hard Checks**: Parametric `build123d` (OpenCASCADE) solid modeling gated by 4 mandatory B-Rep `hard_checks` (watertight/manifold, zero self-intersection, envelope limits, volume sanity).
-- **Clean GPLv2 Worker Isolation**: `Gmsh` (`open_cad_fea.cae.mesher_worker`) and `CalculiX` (`ccx`) execute strictly in isolated child processes exchanging JSON/NPZ/STEP/INP/FRD contracts. Host orchestration code never imports `gmsh` in-process (see `THIRD_PARTY_NOTICES.md`).
-- **Four Core Structural Solvers**: Multi-material linear static (`*STATIC`), eigenvalue buckling (`*BUCKLE`), natural frequency modal (`*FREQUENCY`), and remote force/torque coupling (`*COUPLING + *DISTRIBUTING` RBE3 & `*RIGID BODY` RBE2).
-- **Declarative Surface Matching**: JSON-serializable `SurfaceRule` selectors match planar and cylindrical BC/load faces reliably across process boundaries and parametric edits.
+## 3. `cad-fea-bench v1.0`, MCP Server & Closed-Loop Self-Healing (`+80.0 pp` Lift)
+
+- **15-Task Industrial Benchmark** ([`bench/tasks_v1.jsonl`](bench/tasks_v1.jsonl)): Covers L-brackets, cantilever fixtures, and robotic reducer flanges across 6 engineering materials (`AL_6061_T6`, `AL_7075_T6`, `STEEL_45`, `PA66_GF30_COND`, `PA12_SLS`, `PETG_CF_FDM`), strictly separating `hard_checks` from `fatal_flaws` (100% blind catch rate on wrong surfaces, 1000× unit mismatch, floating solids, and Keep-In collisions).
+- **Standard MCP Server (`ocf-mcp`) + Guardrail Skill** ([`skills/open-cad-fea/SKILL.md`](skills/open-cad-fea/SKILL.md)): Exposes guarded, structured-JSON-only CAD/FEA tools over stdio with timeout protection and 3D hotspot-to-feature mapping (zero raw solver log dumps into LLM context).
+- **Closed-Loop Physics Self-Healing (`max_iters = 4`)**: Lifted 15-task pass rate from **`13.3%` (Pass@1) → `93.3%` (+80.0 pp)**, including recovering `CFB-002` from catastrophic failure (`SF = 0.46, disp = 4.56 mm`) to verified pass (`SF = 3.31, disp = 0.29 mm, 116.6 g`). Full report: [`docs/W8_CLOSED_LOOP_SELFHEAL_REPORT.md`](docs/W8_CLOSED_LOOP_SELFHEAL_REPORT.md).
+
+![Pass@1 vs Closed-Loop Self-Healing](docs/assets/w8_selfheal_benchmark_chart.png)
+
+## Key Architectural Guarantees
+- **GPLv2 Worker Process Isolation**: `Gmsh` (`open_cad_fea.cae.mesher_worker`) and `CalculiX` (`ccx`) execute strictly in isolated child processes exchanging JSON/NPZ/STEP/INP/FRD contracts (`"gmsh" not in sys.modules` asserted in CI — see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)).
+- **3 Built-In Parametric Industrial Templates**: `l-bracket`, `cantilever-fixture`, `reducer-flange` (each `< 0.8 s` build + 4 B-Rep `hard_checks` + RBE3 static + modal).
+- **Deep-Dive Engineering Write-Up**: [`docs/articles/01_headless_cad_fea_optimization.md`](docs/articles/01_headless_cad_fea_optimization.md).
 
 ## Quick Start
 
-### 1. Local Linux / WSL2 (`uv`)
 ```bash
 sudo apt-get update && sudo apt-get install -y --no-install-recommends \
   calculix-ccx xvfb libgl1 libglu1-mesa libosmesa6 libxrender1 libxcursor1 \
@@ -40,23 +46,28 @@ sudo apt-get update && sudo apt-get install -y --no-install-recommends \
 uv sync --all-extras
 source .venv/bin/activate
 
-# Verify toolchain and GPL worker isolation
+# 1. Verify toolchain and GPL worker isolation
 ocf env-check
 
-# Build Template #1 (NEMA-17 / servo L-bracket) -> STEP + STL + geometry_check.json + PNG (< 1s)
-ocf build-example l-bracket --out runs/l_bracket_demo
+# 2. Build & solve all 3 industrial templates (B-Rep hard checks + RBE3 static + modal)
+ocf build-example all --solve --out runs/all_templates
 
-# Build + run isolated Gmsh + CalculiX RBE3 motor torque static & modal solve
-ocf build-example l-bracket --solve --out runs/l_bracket_fea
-
-# Run full 4-physics analytical verification suite (< 5% error) + Markdown report + charts
+# 3. Run full 4-physics analytical verification suite (< 0.21% max error)
 ocf benchmark --suite full --out runs/benchmark_4physics
-```
 
-### 2. Docker Compose (Single-Command Reproducible Build)
-```bash
-docker compose run --rm ocf
+# 4. Run 50-trial two-stage Optuna lightweighting + C3D10 mesh-independence audit
+ocf optimize l-bracket --n-trials 50 --top-k-fine 2 --out runs/opt_l_bracket
+
+# 5. List / grade / run closed-loop self-healing on cad-fea-bench v1.0 (15 tasks)
+ocf bench-list
+ocf bench-grade --mode reference --out runs/bench_ref
+ocf bench-selfheal --policy physics --max-iters 4 --out runs/selfheal
+# Or plug in any OpenAI-compatible LLM (GPT / Claude / Gemini / DeepSeek / Ollama):
+# OPENAI_API_KEY=... ocf bench-selfheal --policy openai-compat --model gpt-4o-mini
+
+# 6. Start standard MCP Server over stdio
+ocf-mcp
 ```
 
 ## License
-Orchestration SDK, templates, and schemas are licensed under **Apache-2.0**. Third-party GPLv2/LGPLv2.1 solver tools (`Gmsh`, `CalculiX`, `OCCT`) are isolated at process boundaries — see `THIRD_PARTY_NOTICES.md`.
+Orchestration SDK, templates, benchmark, and MCP server are licensed under **Apache-2.0**. Third-party GPLv2/LGPLv2.1 solver tools (`Gmsh`, `CalculiX`, `OCCT`) are isolated at process boundaries — see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
