@@ -18,10 +18,20 @@ from rich.table import Table
 from open_cad_fea.benchmarks.analytical_suite import run_analytical_verification_suite
 from open_cad_fea.benchmarks.cantilever import run_analytical_cantilever_benchmark
 from open_cad_fea.cad.checks import check_brep_shape, check_step_file
+from open_cad_fea.cad.templates.cantilever_fixture import (
+    CantileverFixtureParams,
+    build_cantilever_fixture,
+    cantilever_fixture_surface_rules,
+)
 from open_cad_fea.cad.templates.l_bracket import (
     LBracketParams,
     build_l_bracket,
     l_bracket_surface_rules,
+)
+from open_cad_fea.cad.templates.reducer_flange import (
+    ReducerFlangeParams,
+    build_reducer_flange,
+    reducer_flange_surface_rules,
 )
 from open_cad_fea.cae.calculix import solve_modal, solve_static
 from open_cad_fea.cae.mesher import mesh_step_assembly_isolated
@@ -89,34 +99,15 @@ def env_check() -> None:
         raise typer.Exit(code=1)
 
 
-@app.command("build-example")
-def build_example(
-    template: Annotated[str, typer.Argument(help="Template name: l-bracket")] = "l-bracket",
-    out: Annotated[
-        Path | None, typer.Option("--out", "-o", help="Output directory")
-    ] = None,
-    material: Annotated[
-        str, typer.Option("--material", "-m", help="Material key from configs/materials.yaml")
-    ] = "AL_6061_T6",
-    solve: Annotated[
-        bool,
-        typer.Option(
-            "--solve/--no-solve",
-            help="Also run isolated Gmsh + CalculiX remote-torque static & modal solve",
-        ),
-    ] = False,
-    render: Annotated[
-        bool, typer.Option("--render/--no-render", help="Render CAD multiview / stress / modal PNGs")
-    ] = True,
-    profile: Annotated[
-        str, typer.Option("--profile", "-p", help="Compute profile: low_mem | high_perf")
-    ] = "low_mem",
+def _run_single_template_example(
+    template: str,
+    out_dir: Path,
+    *,
+    material: str,
+    solve: bool,
+    render: bool,
+    profile: str,
 ) -> None:
-    """Build a parameterized structural template, export STEP/STL, and run 4 B-Rep hard checks."""
-    if template != "l-bracket":
-        console.print(f"[bold red]Unknown template '{template}'. Supported: l-bracket[/bold red]")
-        raise typer.Exit(code=2)
-
     materials = load_materials()
     if material not in materials:
         console.print(
@@ -124,22 +115,63 @@ def build_example(
         )
         raise typer.Exit(code=2)
     mat_spec = materials[material]
-
-    out_dir = out or (get_project_root() / "runs" / "l_bracket")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     t0 = time.perf_counter()
-    params = LBracketParams()
-    part = build_l_bracket(params)
-    report = check_brep_shape(
-        part,
-        part_name="l_bracket",
-        material=mat_spec,
-        max_dims_mm=(250.0, 250.0, 250.0),
-    )
+    if template == "l-bracket":
+        params = LBracketParams()
+        part = build_l_bracket(params)
+        rules = l_bracket_surface_rules(params)
+        fixed_set = "BASE_BOTTOM"
+        remote_load = RemoteForceTorqueLoad(
+            node_set="MOTOR_FACE",
+            ref_point_mm=(-35.0, 0.0, params.motor_center_z_mm),
+            fx=-250.0,
+            fz=-150.0,
+            mx_nmm=8000.0,
+            coupling_type="distributing",
+        )
+        color = "#4f81bd"
+    elif template == "cantilever-fixture":
+        params = CantileverFixtureParams()
+        part = build_cantilever_fixture(params)
+        rules = cantilever_fixture_surface_rules(params)
+        fixed_set = "MOUNT_BACK"
+        remote_load = RemoteForceTorqueLoad(
+            node_set="TIP_PAD_TOP",
+            ref_point_mm=(params.total_len_mm - params.tip_len_mm / 2.0, 0.0, 35.0),
+            fz=-300.0,
+            fy=100.0,
+            mz_nmm=12000.0,
+            coupling_type="distributing",
+        )
+        color = "#3b82f6"
+    elif template == "reducer-flange":
+        params = ReducerFlangeParams()
+        part = build_reducer_flange(params)
+        rules = reducer_flange_surface_rules(params)
+        fixed_set = "FLANGE_BOTTOM"
+        remote_load = RemoteForceTorqueLoad(
+            node_set="BOSS_TOP",
+            ref_point_mm=(0.0, 0.0, params.total_height_mm + 20.0),
+            fx=600.0,
+            fz=-1500.0,
+            mz_nmm=80000.0,
+            coupling_type="distributing",
+        )
+        color = "#64748b"
+    else:
+        console.print(
+            f"[bold red]Unknown template '{template}'. Supported: l-bracket | cantilever-fixture | reducer-flange | all[/bold red]"
+        )
+        raise typer.Exit(code=2)
 
-    step_path = out_dir / "l_bracket.step"
-    stl_path = out_dir / "l_bracket.stl"
+    slug = template.replace("-", "_")
+    vol_name = slug.upper()
+    report = check_brep_shape(part, part_name=slug, material=mat_spec, max_dims_mm=(350.0, 350.0, 350.0))
+
+    step_path = out_dir / f"{slug}.step"
+    stl_path = out_dir / f"{slug}.stl"
     json_path = out_dir / "geometry_check.json"
 
     b3d.export_step(part, str(step_path))
@@ -168,7 +200,6 @@ def build_example(
         f"{report.volume_mm3:.1f} mm³ / {report.mass_g:.1f} g ({report.volume_ok})",
     )
     t.add_row("Build + Check + Export Time", f"{total_build_sec:.3f} s")
-    t.add_row("Artifacts", f"{step_path.name}, {stl_path.name}, {json_path.name}")
     console.print(t)
 
     if not report.passed:
@@ -177,48 +208,37 @@ def build_example(
 
     if render:
         png = render_cad_multiview(
-            [("L_BRACKET", stl_path, "#4f81bd")],
-            out_dir / "l_bracket_multiview.png",
-            title=f"L-Bracket ({material}, {report.mass_g:.1f}g)",
+            [(vol_name, stl_path, color)],
+            out_dir / f"{slug}_multiview.png",
+            title=f"{template} ({material}, {report.mass_g:.1f}g)",
         )
         console.print(f"Rendered CAD multiview -> {png}")
 
     if solve:
         prof = load_compute_profile(profile)
-        rules = l_bracket_surface_rules(params)
         mesh = mesh_step_assembly_isolated(
-            volumes=[VolumeSpec(name="L_BRACKET", step_path=step_path, material_key=material)],
+            volumes=[VolumeSpec(name=vol_name, step_path=step_path, material_key=material)],
             surface_rules=rules,
-            global_size_mm=prof.fast_mesh.global_size_mm,
-            min_size_mm=prof.fast_mesh.local_size_mm,
-            element_order=prof.fast_mesh.element_order,
+            global_size_mm=6.0,
+            min_size_mm=2.2,
+            element_order=2,
             work_dir=out_dir / "mesh_worker",
             timeout_sec=prof.solver_timeout_sec,
         )
-        bcs = [BoundaryCondition(node_set="BASE_BOTTOM", dof_start=1, dof_end=3, value=0.0)]
-        # Realistic motor shaft load 35mm in front of vertical flange:
-        # 250N axial thrust + 150N radial weight + 8 N*m (8000 N*mm) motor reaction torque
-        remote_motor_load = RemoteForceTorqueLoad(
-            node_set="MOTOR_FACE",
-            ref_point_mm=(-35.0, 0.0, params.motor_center_z_mm),
-            fx=-250.0,
-            fz=-150.0,
-            mx_nmm=8000.0,
-            coupling_type="distributing",
-        )
+        bcs = [BoundaryCondition(node_set=fixed_set, dof_start=1, dof_end=3, value=0.0)]
         res = solve_static(
             work_dir=out_dir / "fea_static",
-            job_name="l_bracket_motor_rbe3",
+            job_name=f"{slug}_rbe3",
             mesh=mesh,
             materials=materials,
             bcs=bcs,
-            remote_loads=[remote_motor_load],
+            remote_loads=[remote_load],
             num_threads=prof.ccx_threads,
             timeout_sec=prof.solver_timeout_sec,
         )
         modal_res = solve_modal(
             work_dir=out_dir / "fea_modal",
-            job_name="l_bracket_modal",
+            job_name=f"{slug}_modal",
             mesh=mesh,
             materials=materials,
             bcs=bcs,
@@ -226,7 +246,7 @@ def build_example(
             num_threads=prof.ccx_threads,
             timeout_sec=prof.solver_timeout_sec,
         )
-        rm = res.region_metrics["L_BRACKET"]
+        rm = res.region_metrics[vol_name]
         console.print(
             f"[bold green]Static RBE3 FEA ({res.element_type}, {res.num_elements} elems, {res.solve_time_sec:.2f}s):[/bold green] "
             f"max_disp={res.max_disp_mm:.4f} mm | p99.5_vm={rm.p995_von_mises_mpa:.2f} MPa | SF={rm.safety_factor_p995:.2f}"
@@ -239,19 +259,67 @@ def build_example(
             stress_png = render_static_stress(
                 mesh,
                 res,
-                out_dir / "l_bracket_stress.png",
-                warp_scale=25.0,
-                title=f"L-Bracket Motor RBE3 250N/150N/8N*m ({material})",
+                out_dir / f"{slug}_stress.png",
+                warp_scale=20.0,
+                title=f"{template} RBE3 Static ({material}, SF={rm.safety_factor_p995:.1f})",
             )
             mode_png = render_modal_mode(
                 mesh,
                 modal_res,
-                out_dir / "l_bracket_mode1.png",
+                out_dir / f"{slug}_mode1.png",
                 mode_index=0,
                 warp_scale=12.0,
-                title=f"L-Bracket Mode 1 ({material})",
+                title=f"{template} Mode 1 ({material})",
             )
             console.print(f"Rendered FEA stress -> {stress_png} | Modal -> {mode_png}")
+
+
+@app.command("build-example")
+def build_example(
+    template: Annotated[
+        str,
+        typer.Argument(
+            help="Template name: l-bracket | cantilever-fixture | reducer-flange | all"
+        ),
+    ] = "l-bracket",
+    out: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Output directory")
+    ] = None,
+    material: Annotated[
+        str, typer.Option("--material", "-m", help="Material key from configs/materials.yaml")
+    ] = "AL_6061_T6",
+    solve: Annotated[
+        bool,
+        typer.Option(
+            "--solve/--no-solve",
+            help="Also run isolated Gmsh + CalculiX remote-torque static & modal solve",
+        ),
+    ] = False,
+    render: Annotated[
+        bool, typer.Option("--render/--no-render", help="Render CAD multiview / stress / modal PNGs")
+    ] = True,
+    profile: Annotated[
+        str, typer.Option("--profile", "-p", help="Compute profile: low_mem | high_perf")
+    ] = "low_mem",
+) -> None:
+    """Build one or all parameterized industrial templates, export STEP/STL, and run hard checks."""
+    if template == "all":
+        root_out = out or (get_project_root() / "runs" / "all_templates")
+        for tpl in ("l-bracket", "cantilever-fixture", "reducer-flange"):
+            _run_single_template_example(
+                tpl,
+                root_out / tpl.replace("-", "_"),
+                material=material,
+                solve=solve,
+                render=render,
+                profile=profile,
+            )
+        return
+
+    out_dir = out or (get_project_root() / "runs" / template.replace("-", "_"))
+    _run_single_template_example(
+        template, out_dir, material=material, solve=solve, render=render, profile=profile
+    )
 
 
 @app.command("check-step")
