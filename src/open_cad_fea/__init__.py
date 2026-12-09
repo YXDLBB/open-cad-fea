@@ -8,13 +8,14 @@ from open_cad_fea.schemas import (
     GeometryCheckReport,
     MaterialSpec,
     MeshPreset,
+    RemoteForceTorqueLoad,
     SurfaceRule,
     VolumeSpec,
     load_compute_profile,
     load_materials,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.1.5"
 
 __all__ = [
     "BoundaryCondition",
@@ -24,6 +25,7 @@ __all__ = [
     "GeometryCheckReport",
     "MaterialSpec",
     "MeshPreset",
+    "RemoteForceTorqueLoad",
     "SurfaceRule",
     "VolumeSpec",
     "__version__",

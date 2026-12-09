@@ -2,11 +2,26 @@
 
 Deterministic, headless open-source **Code-CAD + FEA + Optimization** kernel engineered for automated structural verification, multi-objective lightweighting, and AI-in-the-loop mechanical engineering.
 
+## Physics-Verified Accuracy (`v0.1.5`, `C3D10` Quadratic Tets)
+
+Every release is automatically verified against closed-form solid mechanics theory via GPL-isolated `Gmsh` & `CalculiX` workers (acceptance gate `< 5.0%`; full report in [`docs/ANALYTICAL_VERIFICATION_REPORT.md`](docs/ANALYTICAL_VERIFICATION_REPORT.md)):
+
+| Case | Verification Physics | CalculiX Card | Analytical | CalculiX FEA | Error | Status |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+| `C1_BENDING` | Timoshenko Cantilever Deflection (200 N) | `*STATIC` | 18.0150 mm | 17.9868 mm | **0.157%** | **PASS** |
+| `C2_BUCKLING` | Euler Column Buckling Factor (1000 N ref) | `*BUCKLE` | 4.5829 × | 4.5737 × | **0.201%** | **PASS** |
+| `C3A_TORSION_ANGLE` | Hollow Shaft Pure Twist Angle (50 N·m) | `*COUPLING+*DISTRIBUTING` | 0.0716 rad | 0.0716 rad | **0.001%** | **PASS** |
+| `C3B_TORSION_VM` | Hollow Shaft Pure Torsion Outer von Mises | `*COUPLING+*DISTRIBUTING` | 77.1010 MPa | 77.0800 MPa | **0.027%** | **PASS** |
+| `C3C_ECCENTRIC_FORCE` | 100 mm Overhung Remote Force Deflection | `*COUPLING+*DISTRIBUTING` | 23.3989 mm | 23.3499 mm | **0.209%** | **PASS** |
+| `C4_MODAL_F1` | Cantilever 1st Natural Frequency | `*FREQUENCY` | 90.1490 Hz | 89.9620 Hz | **0.207%** | **PASS** |
+
+![Analytical Verification Error Summary](docs/assets/analytical_error_summary.png)
+
 ## Key Design Principles
 - **Deterministic B-Rep Geometry + Hard Checks**: Parametric `build123d` (OpenCASCADE) solid modeling gated by 4 mandatory B-Rep `hard_checks` (watertight/manifold, zero self-intersection, envelope limits, volume sanity).
 - **Clean GPLv2 Worker Isolation**: `Gmsh` (`open_cad_fea.cae.mesher_worker`) and `CalculiX` (`ccx`) execute strictly in isolated child processes exchanging JSON/NPZ/STEP/INP/FRD contracts. Host orchestration code never imports `gmsh` in-process (see `THIRD_PARTY_NOTICES.md`).
+- **Four Core Structural Solvers**: Multi-material linear static (`*STATIC`), eigenvalue buckling (`*BUCKLE`), natural frequency modal (`*FREQUENCY`), and remote force/torque coupling (`*COUPLING + *DISTRIBUTING` RBE3 & `*RIGID BODY` RBE2).
 - **Declarative Surface Matching**: JSON-serializable `SurfaceRule` selectors match planar and cylindrical BC/load faces reliably across process boundaries and parametric edits.
-- **Physics-Verified Accuracy**: Ships with a closed-form Timoshenko cantilever bending + Euler buckling quadratic `C3D10` benchmark (< 5% error).
 
 ## Quick Start
 
@@ -22,14 +37,14 @@ source .venv/bin/activate
 # Verify toolchain and GPL worker isolation
 ocf env-check
 
-# Build Template #1 (NEMA-17 / servo L-bracket) -> STEP + STL + geometry_check.json + PNG (< 5s)
+# Build Template #1 (NEMA-17 / servo L-bracket) -> STEP + STL + geometry_check.json + PNG (< 1s)
 ocf build-example l-bracket --out runs/l_bracket_demo
 
-# Build + run isolated Gmsh & CalculiX static solve
+# Build + run isolated Gmsh + CalculiX RBE3 motor torque static & modal solve
 ocf build-example l-bracket --solve --out runs/l_bracket_fea
 
-# Run analytical cantilever bending & Euler buckling C3D10 verification (< 5% error)
-ocf benchmark --profile low_mem --out runs/benchmark
+# Run full 4-physics analytical verification suite (< 5% error) + Markdown report + charts
+ocf benchmark --suite full --out runs/benchmark_4physics
 ```
 
 ### 2. Docker Compose (Single-Command Reproducible Build)

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pyvista as pv
 
-from open_cad_fea.cae.calculix import BucklingFeaResult, StaticFeaResult
+from open_cad_fea.cae.calculix import BucklingFeaResult, ModalFeaResult, StaticFeaResult
 from open_cad_fea.cae.mesh_data import MeshData
 
 _XVFB_STARTED = False
@@ -296,3 +296,115 @@ def render_section_cutaway(
     plotter.screenshot(str(output_png))
     plotter.close()
     return output_png
+
+
+def render_modal_mode(
+    mesh: MeshData,
+    result: ModalFeaResult,
+    output_png: Path,
+    *,
+    mode_index: int = 0,
+    warp_scale: float = 25.0,
+    title: str | None = None,
+    window_size: tuple[int, int] = (1000, 750),
+) -> Path:
+    """Render a natural vibration mode shape overlaid with the undeformed wireframe."""
+    ensure_headless_display()
+    output_png.parent.mkdir(parents=True, exist_ok=True)
+
+    if not result.mode_displacements or mode_index >= len(result.mode_displacements):
+        raise IndexError(
+            f"mode_index={mode_index} out of range (available={len(result.mode_displacements)})"
+        )
+    mode_disp = result.mode_displacements[mode_index]
+    freq_hz = result.frequencies_hz[mode_index]
+
+    mags = [float(np.linalg.norm(v)) for v in mode_disp.values()]
+    max_m = max(mags) if mags else 1.0
+    norm_disp = {
+        nid: (v[0] / max_m, v[1] / max_m, v[2] / max_m) for nid, v in mode_disp.items()
+    }
+
+    undeformed = mesh_to_pyvista_grid(mesh).extract_surface(algorithm="dataset_surface")
+    deformed = mesh_to_pyvista_grid(
+        mesh, displacements=norm_disp, warp_scale=warp_scale
+    ).extract_surface(algorithm="dataset_surface")
+
+    plotter = pv.Plotter(off_screen=True, window_size=window_size)
+    plotter.set_background("white")
+    plotter.add_mesh(undeformed, color="lightgray", style="wireframe", opacity=0.25)
+    plotter.add_mesh(
+        deformed,
+        scalars="disp_mag_mm",
+        cmap="plasma",
+        smooth_shading=True,
+        scalar_bar_args={"title": "Normalized Modal Disp", "color": "black"},
+    )
+    heading = title or f"Modal Shape {mode_index + 1}"
+    all_freqs = [round(f, 1) for f in result.frequencies_hz[:4]]
+    plotter.add_text(
+        f"{heading} | f_{mode_index + 1} = {freq_hz:.2f} Hz | Modes (Hz): {all_freqs}",
+        font_size=10,
+        color="black",
+    )
+    plotter.view_isometric()
+    plotter.add_axes()
+    plotter.screenshot(str(output_png))
+    plotter.close()
+    return output_png
+
+
+def render_analytical_error_chart(
+    metrics: list[tuple[str, float]],
+    output_png: Path,
+    *,
+    threshold_pct: float = 5.0,
+    title: str = "open-cad-fea Analytical Verification Errors (C3D10)",
+) -> Path:
+    """Render a clean horizontal bar chart of FEA vs analytical errors (%) with threshold line."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    output_png.parent.mkdir(parents=True, exist_ok=True)
+    labels = [m[0] for m in metrics]
+    errors = [m[1] for m in metrics]
+    colors = ["#16a34a" if e < threshold_pct else "#dc2626" for e in errors]
+
+    fig, ax = plt.subplots(figsize=(9.5, 4.6), dpi=160)
+    y_pos = np.arange(len(labels))
+    bars = ax.barh(y_pos, errors, color=colors, height=0.55, edgecolor="#1e293b", linewidth=0.7)
+    ax.axvline(
+        threshold_pct,
+        color="#dc2626",
+        linestyle="--",
+        linewidth=1.4,
+        label=f"Acceptance Threshold ({threshold_pct:.1f}%)",
+    )
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(labels, fontsize=9.5)
+    ax.invert_yaxis()
+    ax.set_xlabel("Relative Error vs Closed-Form Analytical Theory (%)", fontsize=10)
+    ax.set_title(title, fontsize=11.5, fontweight="bold", pad=12)
+    ax.set_xlim(0.0, max(threshold_pct * 1.25, max(errors) * 1.35))
+    ax.grid(axis="x", linestyle=":", alpha=0.5)
+
+    for bar, err in zip(bars, errors):
+        ax.text(
+            err + 0.08,
+            bar.get_y() + bar.get_height() / 2.0,
+            f"{err:.3f}%",
+            va="center",
+            ha="left",
+            fontsize=9.5,
+            fontweight="bold",
+            color="#0f172a",
+        )
+
+    ax.legend(loc="lower right", frameon=True)
+    fig.tight_layout()
+    fig.savefig(output_png)
+    plt.close(fig)
+    return output_png
+

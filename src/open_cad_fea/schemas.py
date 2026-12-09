@@ -161,6 +161,27 @@ class DistributedForceLoad(BaseModel):
     fz: float = 0.0
 
 
+class RemoteForceTorqueLoad(BaseModel):
+    """Remote force (N) and torque/moment (N*mm) applied via a reference node coupled to a surface.
+
+    - `coupling_type="distributing"` (RBE3): Uses CalculiX `*COUPLING` + `*DISTRIBUTING` on
+      automatically extracted element faces (`*SURFACE, TYPE=ELEMENT`). Transfers eccentric
+      forces and torques accurately without artificially stiffening the coupled surface.
+    - `coupling_type="kinematic"` (RBE2): Uses CalculiX `*RIGID BODY` with dedicated REF and
+      ROT nodes, modeling a rigid bolted flange or shaft collar.
+    """
+
+    node_set: str
+    ref_point_mm: tuple[float, float, float] | None = None
+    fx: float = 0.0
+    fy: float = 0.0
+    fz: float = 0.0
+    mx_nmm: float = 0.0
+    my_nmm: float = 0.0
+    mz_nmm: float = 0.0
+    coupling_type: Literal["distributing", "kinematic"] = "distributing"
+
+
 class GeometryCheckReport(BaseModel):
     """Structured B-Rep hard-check report (watertight, zero self-intersection, envelope, volume)."""
 
