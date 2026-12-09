@@ -17,6 +17,12 @@ Every release is automatically verified against closed-form solid mechanics theo
 
 ![Analytical Verification Error Summary](docs/assets/analytical_error_summary.png)
 
+## Two-Stage Lightweighting Optimization (`v0.2.0`)
+
+On the heavy-load servo L-bracket (`-1400 N` pull + `-900 N` overhung load + `42 N·m` RBE3 torque, `SF ≥ 2.50`, `disp ≤ 0.35 mm`, `f1 ≥ 2500 Hz`), 50 Optuna constrained TPE trials + automatic `C3D10` mesh-independence verification achieved **-42.05% mass reduction** (`189.0 g → 109.5 g`, `SF = 3.17`, `disp = 0.321 mm`, `f1 = 3035.9 Hz`, refined `C3D10` stress deviation **`2.98% < 3.0%`**). Full report: [`docs/W3_L_BRACKET_OPTIMIZATION_REPORT.md`](docs/W3_L_BRACKET_OPTIMIZATION_REPORT.md).
+
+![W3 Pareto Front and Convergence](docs/assets/w3_pareto_and_convergence.png)
+
 ## Key Design Principles
 - **Deterministic B-Rep Geometry + Hard Checks**: Parametric `build123d` (OpenCASCADE) solid modeling gated by 4 mandatory B-Rep `hard_checks` (watertight/manifold, zero self-intersection, envelope limits, volume sanity).
 - **Clean GPLv2 Worker Isolation**: `Gmsh` (`open_cad_fea.cae.mesher_worker`) and `CalculiX` (`ccx`) execute strictly in isolated child processes exchanging JSON/NPZ/STEP/INP/FRD contracts. Host orchestration code never imports `gmsh` in-process (see `THIRD_PARTY_NOTICES.md`).

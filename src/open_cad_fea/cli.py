@@ -25,6 +25,8 @@ from open_cad_fea.cad.templates.l_bracket import (
 )
 from open_cad_fea.cae.calculix import solve_modal, solve_static
 from open_cad_fea.cae.mesher import mesh_step_assembly_isolated
+from open_cad_fea.optim.problems.l_bracket_problem import LBracketOptimizationProblem
+from open_cad_fea.optim.two_stage import run_two_stage_optimization
 from open_cad_fea.schemas import (
     BoundaryCondition,
     RemoteForceTorqueLoad,
@@ -351,6 +353,80 @@ def benchmark_cmd(
     console.print(
         f"[bold green]ALL 4 PHYSICS BENCHMARKS PASSED! (max error = {suite_rep.max_error_pct:.3f}% < 5.0%)[/bold green]"
     )
+
+
+@app.command("optimize")
+def optimize_cmd(
+    problem: Annotated[
+        str, typer.Argument(help="Optimization problem name: l-bracket")
+    ] = "l-bracket",
+    n_trials: Annotated[
+        int, typer.Option("--n-trials", "-n", help="Stage 1 Optuna screening trials (C3D4)")
+    ] = 50,
+    top_k_fine: Annotated[
+        int, typer.Option("--top-k-fine", "-k", help="Top-K Stage 1 designs verified on C3D10")
+    ] = 2,
+    profile: Annotated[
+        str, typer.Option("--profile", "-p", help="Compute profile: low_mem | high_perf")
+    ] = "low_mem",
+    out: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Output study directory")
+    ] = None,
+    seed: Annotated[int, typer.Option("--seed", help="Random seed for Optuna TPE")] = 42,
+    mesh_indep: Annotated[
+        bool,
+        typer.Option(
+            "--mesh-indep/--no-mesh-indep",
+            help="Run Stage 3 refined C3D10 mesh-independence audit on winner",
+        ),
+    ] = True,
+) -> None:
+    """Run two-stage Optuna lightweighting + automatic C3D10 mesh-independence verification."""
+    if problem != "l-bracket":
+        console.print(f"[bold red]Unknown optimization problem '{problem}'. Supported: l-bracket[/bold red]")
+        raise typer.Exit(code=2)
+
+    out_dir = out or (get_project_root() / "runs" / f"opt_{problem.replace('-', '_')}")
+    prob = LBracketOptimizationProblem(profile_name=profile)
+    console.print(
+        f"[bold cyan]Starting Two-Stage Optuna Lightweighting ({prob.name})[/bold cyan]\n"
+        f"  Trials: {n_trials} | Top-K C3D10: {top_k_fine} | Mesh Indep Audit: {mesh_indep} | Output: {out_dir}"
+    )
+
+    summary = run_two_stage_optimization(
+        prob,
+        out_dir,
+        n_trials=n_trials,
+        top_k_fine=top_k_fine,
+        profile_name=profile,
+        run_mesh_independence=mesh_indep,
+        seed=seed,
+    )
+
+    t = Table(title=f"Two-Stage Optimization Summary — {summary.problem_name}")
+    t.add_column("Metric")
+    t.add_column("Value")
+    t.add_row("Baseline C3D10 Mass / SF / Disp", f"{summary.baseline_mass_g:.1f} g / SF={summary.baseline_sf_p995:.2f} / {summary.baseline_disp_mm:.4f} mm")
+    t.add_row("Stage 1 Trials / Feasible", f"{summary.n_trials_completed} / {summary.n_feasible_stage1}")
+    t.add_row("Stage 2 C3D10 Verified PASS", str(summary.n_verified_stage2))
+    if summary.best_mass_g is not None and summary.mass_reduction_pct is not None:
+        t.add_row(
+            "Winning C3D10 Mass (Reduction)",
+            f"[green]{summary.best_mass_g:.1f} g (-{summary.mass_reduction_pct:.2f}%)[/green]",
+        )
+        t.add_row(
+            "Winning C3D10 SF / Disp / f1",
+            f"SF={summary.best_sf_p995:.2f} / {summary.best_disp_mm:.4f} mm / {summary.best_f1_hz:.1f} Hz",
+        )
+    if summary.mesh_independence is not None:
+        mi = summary.mesh_independence
+        t.add_row(
+            "Stage 3 Mesh Indep (p99.5 stress dev)",
+            f"{mi.stress_deviation_pct:.2f}% ({mi.working_elements:,} -> {mi.refined_elements:,} elems, {'PASS' if mi.passed else 'FAIL'})",
+        )
+    t.add_row("Pareto Plot", summary.pareto_plot_path or "-")
+    t.add_row("Report Markdown", summary.report_md_path or "-")
+    console.print(t)
 
 
 if __name__ == "__main__":

@@ -175,12 +175,15 @@ def mesh_step_assembly(
             surface_areas[selector.name] = float(matched_area)
 
         # 5. Mesh sizing options & local refinements
-        min_sz = min_size_mm if min_size_mm is not None else max(0.8, min(1.0, global_size_mm * 0.25))
-        clamped_min = min(min_sz, 2.2) if element_order == 2 else min(min_sz, 1.0)
+        if min_size_mm is not None:
+            clamped_min = float(min_size_mm)
+        else:
+            default_min = max(0.8, min(1.0, global_size_mm * 0.25))
+            clamped_min = min(default_min, 2.2) if element_order == 2 else min(default_min, 1.0)
         gmsh.option.setNumber("Mesh.CharacteristicLengthMin", clamped_min)
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", global_size_mm)
         gmsh.option.setNumber(
-            "Mesh.MeshSizeFromCurvature", 18 if element_order == 2 and clamped_min >= 1.5 else 20
+            "Mesh.MeshSizeFromCurvature", 16 if element_order == 2 and clamped_min >= 2.5 else (18 if element_order == 2 and clamped_min >= 1.5 else 20)
         )
         gmsh.option.setNumber("Mesh.Algorithm", 6)
         gmsh.option.setNumber("Mesh.Algorithm3D", 1)
