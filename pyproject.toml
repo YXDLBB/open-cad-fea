@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "open-cad-fea"
+version = "0.1.0"
+description = "Headless deterministic CAD + FEA + optimization kernel with GPL-isolated solver workers"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "build123d>=0.8.0",
+    "gmsh>=4.12.0",
+    "pyvista>=0.44.0",
+    "matplotlib>=3.9.0",
+    "numpy>=1.26.0",
+    "scipy>=1.13.0",
+    "optuna>=4.0.0",
+    "pydantic>=2.7.0",
+    "pyyaml>=6.0.1",
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2.0",
+    "ruff>=0.5.0",
+]
+
+[project.scripts]
+ocf = "open_cad_fea.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/open_cad_fea"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

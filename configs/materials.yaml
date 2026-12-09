@@ -1,0 +1,66 @@
+# Engineering material library (SI-mm consistent units: mm, N, MPa, tonne/mm^3)
+# density_kg_m3 is converted to tonne/mm^3 (1e-12 * kg/m^3) when writing CalculiX decks.
+
+materials:
+  AL_6061_T6:
+    name: "6061-T6 Aluminum Alloy (CNC / Extruded)"
+    E_mpa: 68900.0
+    nu: 0.33
+    density_kg_m3: 2700.0
+    allowable_stress_mpa: 276.0   # 0.2% yield strength
+    target_sf_static: 2.0
+    unit_cost_rmb_per_kg: 32.0
+
+  AL_7075_T6:
+    name: "7075-T6 High-Strength Aluminum Alloy (CNC)"
+    E_mpa: 71700.0
+    nu: 0.33
+    density_kg_m3: 2810.0
+    allowable_stress_mpa: 503.0
+    target_sf_static: 2.0
+    unit_cost_rmb_per_kg: 58.0
+
+  STEEL_45:
+    name: "45# Medium Carbon Steel (Normalized)"
+    E_mpa: 206000.0
+    nu: 0.29
+    density_kg_m3: 7850.0
+    allowable_stress_mpa: 355.0
+    target_sf_static: 2.0
+    unit_cost_rmb_per_kg: 9.0
+
+  SS_304:
+    name: "304 Stainless Steel (Sheet / CNC)"
+    E_mpa: 193000.0
+    nu: 0.29
+    density_kg_m3: 8000.0
+    allowable_stress_mpa: 205.0
+    target_sf_static: 2.0
+    unit_cost_rmb_per_kg: 22.0
+
+  PA66_GF30_COND:
+    name: "PA66-GF30 Injection Grade (Conditioned 50% RH Conservative)"
+    E_mpa: 6000.0
+    nu: 0.38
+    density_kg_m3: 1360.0
+    allowable_stress_mpa: 105.0
+    target_sf_static: 2.5
+    unit_cost_rmb_per_kg: 38.0
+
+  PA12_SLS:
+    name: "PA12 Nylon SLS 3D Print (Isotropic Conservative Knockdown)"
+    E_mpa: 1700.0
+    nu: 0.39
+    density_kg_m3: 1010.0
+    allowable_stress_mpa: 36.0
+    target_sf_static: 2.5
+    unit_cost_rmb_per_kg: 180.0
+
+  PETG_CF_FDM:
+    name: "PETG-CF15 FDM 3D Print (Conservative Knockdown)"
+    E_mpa: 3200.0
+    nu: 0.38
+    density_kg_m3: 1290.0
+    allowable_stress_mpa: 30.0
+    target_sf_static: 2.5
+    unit_cost_rmb_per_kg: 160.0

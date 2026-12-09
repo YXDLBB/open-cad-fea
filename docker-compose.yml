@@ -1,0 +1,12 @@
+services:
+  ocf:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: open-cad-fea:0.1.0
+    volumes:
+      - ./runs:/workspace/runs
+    environment:
+      - PYVISTA_OFF_SCREEN=true
+      - OMP_NUM_THREADS=2
+    command: ["ocf", "build-example", "l-bracket", "--out", "/workspace/runs/l_bracket_demo"]
