@@ -15,6 +15,11 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from open_cad_fea.bench.grader import (
+    grade_resumable_suite,
+    grade_step_submission,
+    load_tasks_jsonl,
+)
 from open_cad_fea.benchmarks.analytical_suite import run_analytical_verification_suite
 from open_cad_fea.benchmarks.cantilever import run_analytical_cantilever_benchmark
 from open_cad_fea.cad.checks import check_brep_shape, check_step_file
@@ -494,6 +499,100 @@ def optimize_cmd(
         )
     t.add_row("Pareto Plot", summary.pareto_plot_path or "-")
     t.add_row("Report Markdown", summary.report_md_path or "-")
+    console.print(t)
+
+
+@app.command("bench-list")
+def bench_list_cmd(
+    tasks_file: Annotated[
+        Path | None, typer.Option("--tasks", help="Path to tasks JSONL (defaults to bench/tasks_v1.jsonl)")
+    ] = None,
+) -> None:
+    """List all tasks in cad-fea-bench JSONL with materials, mass, and physics constraints."""
+    tasks = load_tasks_jsonl(tasks_file)
+    t = Table(title=f"cad-fea-bench v1.0 Task Catalog ({len(tasks)} Tasks)")
+    t.add_column("ID", style="cyan")
+    t.add_column("Category")
+    t.add_column("Diff")
+    t.add_column("Material")
+    t.add_column("Max Mass")
+    t.add_column("Constraints (SF / Disp / f1)")
+    for task in tasks:
+        f1_s = f"{task.min_f1_hz:.0f}Hz" if task.min_f1_hz else "-"
+        t.add_row(
+            task.task_id,
+            task.category,
+            task.difficulty,
+            task.material_key,
+            f"<= {task.max_mass_g:.0f} g",
+            f"SF>={task.min_sf_p995:.1f} | d<={task.max_disp_mm:.2f}mm | f1>={f1_s}",
+        )
+    console.print(t)
+
+
+@app.command("bench-grade")
+def bench_grade_cmd(
+    mode: Annotated[
+        str, typer.Option("--mode", "-m", help="Grading mode: reference | naive | step")
+    ] = "reference",
+    task_id: Annotated[
+        str | None, typer.Option("--task-id", help="Specific task ID (required for --mode step)")
+    ] = None,
+    step_path: Annotated[
+        Path | None, typer.Option("--step", help="Candidate STEP path (for --mode step)")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Output directory for JSONL grading logs")
+    ] = None,
+    profile: Annotated[str, typer.Option("--profile", "-p")] = "low_mem",
+) -> None:
+    """Run automated physics-verifiable cad-fea-bench grading with JSONL resumability."""
+    tasks = load_tasks_jsonl()
+    if mode == "step":
+        if not task_id or step_path is None:
+            console.print("[bold red]--task-id and --step are required for --mode step[/bold red]")
+            raise typer.Exit(code=2)
+        tmap = {t.task_id: t for t in tasks}
+        if task_id not in tmap:
+            console.print(f"[bold red]Unknown task_id '{task_id}'[/bold red]")
+            raise typer.Exit(code=2)
+        res = grade_step_submission(
+            tmap[task_id],
+            step_path,
+            out or (get_project_root() / "runs" / f"grade_{task_id}"),
+            profile_name=profile,
+        )
+        console.print(json.dumps(res.__dict__, indent=2, ensure_ascii=False))
+        if not res.passed:
+            raise typer.Exit(code=1)
+        return
+
+    out_dir = out or (get_project_root() / "runs" / f"bench_grade_{mode}")
+    params_map = {
+        t.task_id: (t.reference_params if mode == "reference" else t.naive_pass1_params)
+        for t in tasks
+    }
+    summary = grade_resumable_suite(tasks, params_map, out_dir, profile_name=profile)
+
+    t = Table(title=f"cad-fea-bench Grading Summary ({mode}): {summary.passed_tasks}/{summary.total_tasks} ({summary.pass_rate_pct:.1f}%)")
+    t.add_column("Task")
+    t.add_column("Status")
+    t.add_column("Mass")
+    t.add_column("SF")
+    t.add_column("Disp")
+    t.add_column("f1")
+    t.add_column("Flaws / Violations")
+    for r in summary.results:
+        issues = "; ".join([*r.fatal_flaws, *r.soft_violations])[:80]
+        t.add_row(
+            r.task_id,
+            "[green]PASS[/green]" if r.passed else "[red]FAIL[/red]",
+            f"{r.mass_g:.1f}g" if r.mass_g else "-",
+            f"{r.sf_p995:.2f}" if r.sf_p995 else "-",
+            f"{r.max_disp_mm:.4f}" if r.max_disp_mm else "-",
+            f"{r.first_frequency_hz:.0f}" if r.first_frequency_hz else "-",
+            issues or "-",
+        )
     console.print(t)
 
 

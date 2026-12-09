@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: open-cad-fea:0.3.0
+    image: open-cad-fea:0.4.0
     volumes:
       - ./runs:/workspace/runs
     environment:

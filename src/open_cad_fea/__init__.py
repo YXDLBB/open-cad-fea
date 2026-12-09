@@ -15,7 +15,7 @@ from open_cad_fea.schemas import (
     load_materials,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "BoundaryCondition",
