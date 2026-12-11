@@ -191,7 +191,7 @@ def _make_handler(runs_root: Path) -> type[BaseHTTPRequestHandler]:
     class EvalRequestHandler(BaseHTTPRequestHandler):
         server_version = f"open-cad-fea/{__version__}"
 
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: Any) -> None:
             # Keep stdout clean for Docker / service logs
             super().log_message(format, *args)
 
@@ -224,14 +224,14 @@ def _make_handler(runs_root: Path) -> type[BaseHTTPRequestHandler]:
                 return None, "Request JSON body must be an object"
             return parsed, None
 
-        def do_OPTIONS(self) -> None:  # noqa: N802
+        def do_OPTIONS(self) -> None:
             self.send_response(HTTPStatus.NO_CONTENT)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.end_headers()
 
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/") or "/"
             query = parse_qs(parsed.query)
@@ -288,7 +288,7 @@ def _make_handler(runs_root: Path) -> type[BaseHTTPRequestHandler]:
                 },
             )
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/") or "/"
 

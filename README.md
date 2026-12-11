@@ -1,6 +1,6 @@
-# open-cad-fea (`v0.5.0`)
+# open-cad-fea (`v0.6.0`)
 
-Deterministic, headless open-source **Code-CAD + FEA + Optimization + MCP Self-Healing** kernel engineered for automated structural verification, multi-objective lightweighting, and physics-verifiable AI engineering.
+Deterministic, headless open-source **Code-CAD + FEA + Optimization + MCP / HTTP Eval Self-Healing** kernel engineered for automated structural verification, multi-objective lightweighting, and physics-verifiable AI engineering.
 
 ## 1. Physics-Verified Accuracy (`C3D10` Quadratic Tets — Max Error `0.209%`)
 
@@ -17,24 +17,39 @@ Every release is automatically verified against closed-form solid mechanics theo
 
 ![Analytical Verification Error Summary](docs/assets/analytical_error_summary.png)
 
-## 2. Two-Stage Optuna Lightweighting (`-42.05%` Mass, `2.98%` Mesh-Indep PASS)
+## 2. Two-Stage Optuna Lightweighting (`-42.05%` Mass, Volume-Weighted `p99.5` `< 0.7%` Drift)
 
-On the heavy-load servo L-bracket (`-1400 N` pull + `-900 N` overhung load + `42 N·m` RBE3 torque, `SF ≥ 2.50`, `disp ≤ 0.35 mm`, `f1 ≥ 2500 Hz`), 50 Optuna constrained TPE trials + Stage-3 refined `C3D10` mesh-independence verification achieved **-42.05% mass reduction** (`189.0 g → 109.5 g`, `SF = 3.17`, `disp = 0.321 mm`, `f1 = 3035.9 Hz`, refined `C3D10` stress deviation **`2.98% < 3.0%`**). Full report: [`docs/W3_L_BRACKET_OPTIMIZATION_REPORT.md`](docs/W3_L_BRACKET_OPTIMIZATION_REPORT.md).
+On the heavy-load servo L-bracket (`-1400 N` pull + `-900 N` overhung load + `42 N·m` RBE3 torque, `SF ≥ 2.50`, `disp ≤ 0.35 mm`, `f1 ≥ 2500 Hz`), 50 Optuna constrained TPE trials + Stage-3 refined `C3D10` mesh-independence verification achieved **-42.05% mass reduction** (`189.0 g → 109.5 g`, `SF = 3.17`, `disp = 0.321 mm`, `f1 = 3035.9 Hz`). Since `v0.5.1`, `p99.5` von Mises stress is **tetrahedral-volume-weighted** (`0.40%–0.64%` drift under 2× curvature-adaptive refinement). Full report: [`docs/W3_L_BRACKET_OPTIMIZATION_REPORT.md`](docs/W3_L_BRACKET_OPTIMIZATION_REPORT.md).
 
 ![W3 Pareto Front and Convergence](docs/assets/w3_pareto_and_convergence.png)
 
-## 3. `cad-fea-bench v1.0`, MCP Server & Closed-Loop Self-Healing (`+80.0 pp` Lift)
+## 3. `cad-fea-bench v1.0`: 8-Model Real LLM Leaderboard (`6/8` Hit `100%` Closed-Loop)
 
-- **15-Task Industrial Benchmark** ([`bench/tasks_v1.jsonl`](bench/tasks_v1.jsonl)): Covers L-brackets, cantilever fixtures, and robotic reducer flanges across 6 engineering materials (`AL_6061_T6`, `AL_7075_T6`, `STEEL_45`, `PA66_GF30_COND`, `PA12_SLS`, `PETG_CF_FDM`), strictly separating `hard_checks` from `fatal_flaws` (100% blind catch rate on wrong surfaces, 1000× unit mismatch, floating solids, and Keep-In collisions).
-- **Standard MCP Server (`ocf-mcp`) + Guardrail Skill** ([`skills/open-cad-fea/SKILL.md`](skills/open-cad-fea/SKILL.md)): Exposes guarded, structured-JSON-only CAD/FEA tools over stdio with timeout protection and 3D hotspot-to-feature mapping (zero raw solver log dumps into LLM context).
-- **Closed-Loop Physics Self-Healing (`max_iters = 4`)**: Lifted 15-task pass rate from **`13.3%` (Pass@1) → `93.3%` (+80.0 pp)**, including recovering `CFB-002` from catastrophic failure (`SF = 0.46, disp = 4.56 mm`) to verified pass (`SF = 3.31, disp = 0.29 mm, 116.6 g`). Full report: [`docs/W8_CLOSED_LOOP_SELFHEAL_REPORT.md`](docs/W8_CLOSED_LOOP_SELFHEAL_REPORT.md).
+Using the `v0.6.0` HTTP Evaluation API (`ocf eval-serve`) + surface coordinate guardrails (`v1.2`, **`0` `FATAL_WRONG_SURFACE` across 203 trajectories**) + `1200 s` timeout, 8 mainstream LLMs were benchmarked end-to-end across all 15 real `C3D10` industrial tasks ([`docs/W7_LLM_BENCHMARK_REPORT.md`](docs/W7_LLM_BENCHMARK_REPORT.md)):
+
+| Rank | Model | Pass@1 | Closed-Loop (`≤ 4 iters`) | Lift | Avg Iters | Avg Mass | Fault Rate | Avg LLM Time |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **#1** | **`auto/glm-5.4`** | **`13/15` (`86.7%`)** | **`15/15` (`100.0%`)** | `+13.3 pp` | **`1.13`** | `219.2 g` | **`0.0%`** | **`23.1 s`** |
+| **#2** | **`auto/hy4flash-free`** | `10/15` (`66.7%`) | **`15/15` (`100.0%`)** | `+33.3 pp` | `1.33` | `230.0 g` | `6.7%` | `104.6 s` |
+| **#3** | **`workbuddy/kimi-k3.1-pro`** | `10/15` (`66.7%`) | **`15/15` (`100.0%`)** | `+33.3 pp` | `1.33` | `232.9 g` | `6.7%` | `104.8 s` |
+| **#4** | **`workbuddy/glm-5.3-flash`** | `9/15` (`60.0%`) | **`15/15` (`100.0%`)** | `+40.0 pp` | `1.53` | `223.8 g` | **`0.0%`** | `53.0 s` |
+| **#5** | **`auto/minimax-m4`** | `9/15` (`60.0%`) | **`15/15` (`100.0%`)** | `+40.0 pp` | `1.53` | `234.0 g` | `6.7%` | `82.6 s` |
+| **#6** | **`auto/hy4std`** | `8/15` (`53.3%`) | **`15/15` (`100.0%`)** | **`+46.7 pp`** | `1.60` | `226.5 g` | `40.0%` | `894.9 s` |
+| **#7** | **`opencode-zen/subq-savant-1.4-free`** | `11/15` (`73.3%`) | `14/15` (`93.3%`) | `+20.0 pp` | `1.21` | **`209.1 g`** | `6.7%` | `104.4 s` |
+| **#8** | **`auto/deepseek-v4.1-flash`** | `6/15` (`40.0%`) | `11/15` (`73.3%`) | `+33.3 pp` | `1.82` | `235.8 g` | `60.0%` | `70.1 s` |
+
+- **Diagnostic Baseline (`PhysicsDiagnosticPolicy`)**: Lifted 15-task pass rate from **`13.3%` (Pass@1) → `93.3%` (+80.0 pp)** ([`docs/W8_CLOSED_LOOP_SELFHEAL_REPORT.md`](docs/W8_CLOSED_LOOP_SELFHEAL_REPORT.md)).
+- **Flagship Full-Assembly Showcase (`YXDLBB/smart-crutch v1.5.0`)**: Using the same HTTP eval contract on the ISO 11334-1 multi-material forearm crutch (`LC1/LC2/LC3` + 4 Keep-Ins + DFM + 1k-unit BOM), `auto/glm-5.4` achieved **zero-shot Pass@1 in `11.0 s` (`694.63 g`, `¥79.25`, 0 DFM warnings)** and `subq-savant-1.4-free` hit **Pass@1 (`686.18 g`, `¥78.97`)**.
 
 ![Pass@1 vs Closed-Loop Self-Healing](docs/assets/w8_selfheal_benchmark_chart.png)
 
 ## Key Architectural Guarantees
 - **GPLv2 Worker Process Isolation**: `Gmsh` (`open_cad_fea.cae.mesher_worker`) and `CalculiX` (`ccx`) execute strictly in isolated child processes exchanging JSON/NPZ/STEP/INP/FRD contracts (`"gmsh" not in sys.modules` asserted in CI — see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)).
+- **Dual Agent Interfaces**: Standard MCP stdio server (`ocf-mcp`) + lightweight HTTP eval API (`ocf eval-serve`, ready for n8n / NAS Docker via [`docker-compose.fnos.yml`](docker-compose.fnos.yml)) + strict [`skills/open-cad-fea/SKILL.md`](skills/open-cad-fea/SKILL.md) guardrails.
 - **3 Built-In Parametric Industrial Templates**: `l-bracket`, `cantilever-fixture`, `reducer-flange` (each `< 0.8 s` build + 4 B-Rep `hard_checks` + RBE3 static + modal).
-- **Deep-Dive Engineering Write-Up**: [`docs/articles/01_headless_cad_fea_optimization.md`](docs/articles/01_headless_cad_fea_optimization.md).
+- **Engineering Deep-Dives**:
+  - Article #1: [`docs/articles/01_headless_cad_fea_optimization.md`](docs/articles/01_headless_cad_fea_optimization.md)
+  - Article #2: [`docs/articles/02_llm_cad_fea_8model_benchmark.md`](docs/articles/02_llm_cad_fea_8model_benchmark.md)
 
 ## Quick Start
 
@@ -62,12 +77,15 @@ ocf optimize l-bracket --n-trials 50 --top-k-fine 2 --out runs/opt_l_bracket
 ocf bench-list
 ocf bench-grade --mode reference --out runs/bench_ref
 ocf bench-selfheal --policy physics --max-iters 4 --out runs/selfheal
-# Or plug in any OpenAI-compatible LLM (GPT / Claude / Gemini / DeepSeek / Ollama):
-# OPENAI_API_KEY=... ocf bench-selfheal --policy openai-compat --model gpt-4o-mini
+# Or plug in any OpenAI-compatible LLM (GPT / Claude / Gemini / DeepSeek / GLM / Ollama):
+# OPENAI_API_KEY=... ocf bench-selfheal --policy openai-compat --model glm-5.4
 
-# 6. Start standard MCP Server over stdio
+# 6. Start standard MCP Server (stdio) or HTTP Eval API (for n8n / NAS Docker)
 ocf-mcp
+ocf eval-serve --host 0.0.0.0 --port 8765
+# Or deploy via Docker on fnOS / Linux:
+# docker compose -f docker-compose.fnos.yml up -d
 ```
 
 ## License
-Orchestration SDK, templates, benchmark, and MCP server are licensed under **Apache-2.0**. Third-party GPLv2/LGPLv2.1 solver tools (`Gmsh`, `CalculiX`, `OCCT`) are isolated at process boundaries — see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+Orchestration SDK, templates, benchmark, HTTP API, and MCP server are licensed under **Apache-2.0**. Third-party GPLv2/LGPLv2.1 solver tools (`Gmsh`, `CalculiX`, `OCCT`) are isolated at process boundaries — see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
