@@ -206,8 +206,14 @@ class GeometryCheckReport(BaseModel):
 
 
 def get_project_root() -> Path:
-    """Resolve repository root directory."""
-    return Path(__file__).resolve().parents[2]
+    """Resolve repository root directory (works for editable installs and containerized /workspace)."""
+    candidate = Path(__file__).resolve().parents[2]
+    if (candidate / "configs").exists():
+        return candidate
+    cwd = Path.cwd()
+    if (cwd / "configs").exists():
+        return cwd
+    return candidate
 
 
 def load_materials(path: Path | None = None) -> dict[str, MaterialSpec]:

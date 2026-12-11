@@ -606,6 +606,24 @@ def mcp_serve_cmd() -> None:
     mcp_main()
 
 
+@app.command("eval-serve")
+def eval_serve_cmd(
+    host: Annotated[str, typer.Option("--host", help="Bind address (default 0.0.0.0)")] = "0.0.0.0",
+    port: Annotated[int, typer.Option("--port", help="HTTP listen port (default 8765)")] = 8765,
+    runs_dir: Annotated[
+        Path | None, typer.Option("--runs-dir", help="Root directory for evaluation artifacts")
+    ] = None,
+) -> None:
+    """Start the lightweight HTTP evaluation API (/health, /tasks, /evaluate) for n8n W7 benchmarking."""
+    from open_cad_fea.api.server import run_eval_server
+
+    console.print(
+        f"[bold cyan]Starting open-cad-fea HTTP Eval API[/bold cyan] on http://{host}:{port} "
+        f"(GET /health, GET /tasks, POST /evaluate, POST /build)"
+    )
+    run_eval_server(host=host, port=port, runs_root=runs_dir)
+
+
 @app.command("bench-selfheal")
 def bench_selfheal_cmd(
     policy: Annotated[

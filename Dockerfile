@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pip \
     calculix-ccx \
     xvfb \
+    xauth \
     libgl1 \
     libglu1-mesa \
     libosmesa6 \
@@ -26,19 +27,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
-ENV PATH="/root/.local/bin:${PATH}"
+ENV VIRTUAL_ENV="/opt/venv"
+ENV PATH="/opt/venv/bin:/root/.local/bin:${PATH}"
 
 WORKDIR /workspace
 
 COPY pyproject.toml uv.lock README.md LICENSE THIRD_PARTY_NOTICES.md ./
 COPY src ./src
 COPY configs ./configs
+COPY bench ./bench
+COPY skills ./skills
 
 RUN uv venv /opt/venv --python python3.12 && \
-    uv sync --frozen --no-dev --active || uv pip install --python /opt/venv/bin/python -e .
+    uv sync --frozen --no-dev --active && \
+    ocf --help >/dev/null
 
-ENV VIRTUAL_ENV="/opt/venv"
-ENV PATH="/opt/venv/bin:${PATH}"
+EXPOSE 8765
 
 ENTRYPOINT ["xvfb-run", "-a", "-s", "-screen 0 1280x1024x24"]
 CMD ["ocf", "--help"]

@@ -22,7 +22,10 @@ All geometry, loads, material properties, and diagnostics strictly follow:
 4. **Structured Error Code Handling**:
    - `ERR_INVALID_PARAMS`: Parameter violated physical consistency bounds (e.g., gusset hits bolt holes). Fix the violating parameter using the Pydantic error message before retrying.
    - `FATAL_KEEPIN_COLLISION`: Retract protruding gussets/flanges outside the keep-in box coordinates immediately.
-   - `FATAL_WRONG_SURFACE`: Verify coordinate system conventions (`BASE_BOTTOM` at `Z=0`, `MOTOR_FACE` at `X=0`, `MOUNT_BACK` at `X=0`, `FLANGE_BOTTOM` at `Z=0`).
+   - `FATAL_WRONG_SURFACE`: Verify coordinate system conventions (`BASE_BOTTOM` at `Z=0`, `MOTOR_FACE` at `X=0`, `MOUNT_BACK` at `X=0`, `FLANGE_BOTTOM` at `Z=0`) and strictly respect task `coordinate_constraints.locked_params`:
+     - **`cantilever_fixture`**: Distal pad top face `TIP_PAD_TOP` lies at `Z = arm_tip_height_mm / 2` and `X ∈ [total_len_mm - tip_len_mm, total_len_mm]`. Keep `arm_tip_height_mm = 20.0 mm` (when `TIP_PAD_TOP` expects `Z = 10.0 ± 0.05 mm`) and keep `total_len_mm` at the required span (`140.0 mm` or `180.0 mm`) so the pad stays inside `bbox_min_mm`.
+     - **`reducer_flange`**: Top output face `BOSS_TOP` lies at `Z = total_height_mm`. Keep `total_height_mm` locked to the exact `load_surface.coord_mm` (`22.0 mm` for standard Ø92×22 flanges, `17.0 mm` for compact `CFB-014`).
+     - **`l_bracket`**: `BASE_BOTTOM` is at `Z = 0`, `MOTOR_FACE` is at `X = 0`; when a Keep-In clearance box exists, ensure `flange_thick_mm + gusset_len_mm <= keep_in.xmin` and `base_thick_mm <= keep_in.zmin`.
    - `FATAL_FLOATING_SOLID`: Ensure all ribs/bosses overlap main bodies by ≥ `0.5 mm` before boolean union.
 
 ## 3. Closed-Loop Physics Self-Healing Protocol
