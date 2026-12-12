@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    name: Lint, GPLv2 Isolation & Physics Tests (Python 3.12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system CAE & headless OpenGL dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            calculix-ccx xvfb libgl1 libglu1-mesa libosmesa6 \
+            libxrender1 libxcursor1 libxinerama1 libxft2 libxi6 \
+            libfontconfig1 libgomp1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies (frozen)
+        run: uv sync --all-extras --frozen
+
+      - name: Ruff lint check (0 warnings)
+        run: uv run ruff check src tests
+
+      - name: Verify CLI environment & GPLv2 isolation
+        run: uv run ocf env-check
+
+      - name: Run full pytest suite (headless Xvfb)
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" uv run pytest -v --tb=short

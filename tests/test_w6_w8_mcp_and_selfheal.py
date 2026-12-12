@@ -105,3 +105,65 @@ def test_closed_loop_self_healing_recovers_stress_and_keepin_failures(tmp_path: 
     assert any(f.startswith("FATAL_KEEPIN_COLLISION") for f in tr5.traces[0].fatal_flaws)
     assert tr5.closed_loop_passed is True
     assert tr5.traces[-1].keepin_interference_mm3 <= 1e-3
+
+
+def test_openai_compat_policy_extracts_fenced_and_think_json() -> None:
+    """OpenAICompatLLMPolicy must strip <think> blocks and markdown fences, and reject placeholders."""
+    from open_cad_fea.agent.policies import OpenAICompatLLMPolicy
+
+    raw = '<think>Let me analyze the stress.</think>\n```json\n{"params": {"flange_thick_mm": 7.0}, "rationale": "stiffen"}\n```'
+    parsed = OpenAICompatLLMPolicy._extract_json_payload(raw)
+    assert parsed["params"]["flange_thick_mm"] == 7.0
+    assert parsed["rationale"] == "stiffen"
+
+    for bad in ("", "(The model did not produce output)", "   ", '{"rationale": "no params"}'):
+        try:
+            OpenAICompatLLMPolicy._extract_json_payload(bad)
+            raise AssertionError(f"Expected ValueError for {bad!r}")
+        except ValueError:
+            pass
+
+
+def test_openai_compat_policy_retries_on_upstream_placeholder(monkeypatch) -> None:
+    """Upstream placeholder like '(The model...' must trigger bounded retry and recover."""
+    from open_cad_fea.agent.policies import OpenAICompatLLMPolicy
+
+    tasks = {t.task_id: t for t in load_tasks_jsonl()}
+    calls = {"n": 0}
+
+    class _FakeResp:
+        def __init__(self, content: str) -> None:
+            self._content = content
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {
+                "choices": [{"message": {"content": self._content}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 40},
+            }
+
+    def _fake_post(*args, **kwargs):
+        calls["n"] += 1
+        assert kwargs["json"]["max_tokens"] == 4096
+        if calls["n"] == 1:
+            return _FakeResp("(The model returned empty content)")
+        return _FakeResp('{"params": {"base_thick_mm": 6.5}, "rationale": "recovered"}')
+
+    import requests
+
+    monkeypatch.setattr(requests, "post", _fake_post)
+    policy = OpenAICompatLLMPolicy(
+        model="auto/deepseek-v4.1-flash",
+        api_base="http://magpie.local/v1",
+        api_key="test-key",
+        max_retries=3,
+        retry_backoff_sec=0.0,
+    )
+    prop = policy.propose_repair(tasks["CFB-001"], {"base_thick_mm": 5.0}, {}, 1)
+    assert calls["n"] == 2
+    assert prop.params["base_thick_mm"] == 6.5
+    assert prop.rationale == "recovered"
+    assert "gmsh" not in sys.modules
+

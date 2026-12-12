@@ -250,8 +250,12 @@ class PhysicsDiagnosticPolicy(RepairPolicy):
 class OpenAICompatLLMPolicy(RepairPolicy):
     """Thin native Python OpenAI-compatible HTTP LLM policy (zero heavy Agent frameworks).
 
-    Works with OpenAI, DeepSeek, Qwen, Gemini OpenAI-compat, Claude proxy, or local Ollama.
+    Works with OpenAI, DeepSeek, Qwen, Gemini OpenAI-compat, Claude proxy, Magpie, or local Ollama.
+    Includes resilience for reasoning models (`<think>` stripping, markdown fence cleanup,
+    empty/placeholder response detection such as `"(The model..."`, and bounded retry with backoff).
     """
+
+    _PLACEHOLDER_PREFIXES = ("(the model", "[empty", "error:", "sorry, i cannot")
 
     def __init__(
         self,
@@ -261,7 +265,10 @@ class OpenAICompatLLMPolicy(RepairPolicy):
         api_key: str | None = None,
         input_cost_per_1m: float = 0.50,
         output_cost_per_1m: float = 1.50,
-        timeout_sec: int = 60,
+        timeout_sec: int = 120,
+        max_tokens: int = 4096,
+        max_retries: int = 3,
+        retry_backoff_sec: float = 2.0,
     ) -> None:
         self.model = model
         self.name = f"llm:{model}"
@@ -270,6 +277,9 @@ class OpenAICompatLLMPolicy(RepairPolicy):
         self.input_cost_per_1m = input_cost_per_1m
         self.output_cost_per_1m = output_cost_per_1m
         self.timeout_sec = timeout_sec
+        self.max_tokens = max_tokens
+        self.max_retries = max(1, int(max_retries))
+        self.retry_backoff_sec = max(0.0, float(retry_backoff_sec))
 
         skill_path = get_project_root() / "skills" / "open-cad-fea" / "SKILL.md"
         self.system_prompt = (
@@ -278,6 +288,35 @@ class OpenAICompatLLMPolicy(RepairPolicy):
             else "You are an expert structural FEA engineer. Return ONLY a JSON object with keys 'params' and 'rationale'."
         )
 
+    @classmethod
+    def _extract_json_payload(cls, raw_content: str) -> dict[str, Any]:
+        """Sanitize reasoning tags / markdown fences and parse JSON object from LLM output."""
+        import re
+
+        text = (raw_content or "").strip()
+        if not text:
+            raise ValueError("LLM_EMPTY_CONTENT: upstream returned empty message content")
+        lowered = text.lower()
+        if any(lowered.startswith(prefix) for prefix in cls._PLACEHOLDER_PREFIXES):
+            raise ValueError(f"LLM_UPSTREAM_PLACEHOLDER: upstream returned non-JSON placeholder: {text[:120]!r}")
+
+        cleaned = re.sub(r"<think>[\s\S]*?</think>", "", text, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+
+        first_brace = cleaned.find("{")
+        last_brace = cleaned.rfind("}")
+        if first_brace >= 0 and last_brace > first_brace:
+            cleaned = cleaned[first_brace : last_brace + 1]
+
+        parsed = json.loads(cleaned)
+        if not isinstance(parsed, dict):
+            raise TypeError("LLM_JSON_NOT_OBJECT: expected top-level JSON object")
+        params = parsed.get("params")
+        if not isinstance(params, dict) or len(params) == 0:
+            raise ValueError("LLM_MISSING_PARAMS: JSON response missing non-empty 'params' object")
+        return parsed
+
     def propose_repair(
         self,
         task: BenchmarkTask,
@@ -285,6 +324,8 @@ class OpenAICompatLLMPolicy(RepairPolicy):
         diagnostic: dict[str, Any],
         iteration: int,
     ) -> PolicyProposal:
+        import time
+
         if not self.api_key:
             raise RuntimeError("OPENAI_API_KEY is not set for OpenAICompatLLMPolicy")
 
@@ -297,45 +338,60 @@ class OpenAICompatLLMPolicy(RepairPolicy):
                 "current_params": current_params,
                 "mcp_diagnostic": diagnostic,
                 "instruction": (
-                    "Return strictly valid JSON: {\"params\": {...}, \"rationale\": \"...\"} "
+                    'Return strictly valid JSON: {"params": {...}, "rationale": "..."} '
                     "fixing all failing_checks and fatal_flaws while respecting parameter keys."
                 ),
             },
             ensure_ascii=False,
         )
 
-        resp = requests.post(
-            f"{self.api_base}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": self.model,
-                "temperature": 0.1,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": self.system_prompt},
-                    {"role": "user", "content": user_msg},
-                ],
-            },
-            timeout=self.timeout_sec,
-        )
-        resp.raise_for_status()
-        body = resp.json()
-        content = body["choices"][0]["message"]["content"]
-        parsed = json.loads(content)
+        last_err: Exception | None = None
+        for attempt in range(1, self.max_retries + 1):
+            try:
+                resp = requests.post(
+                    f"{self.api_base}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {self.api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": self.model,
+                        "temperature": 0.1,
+                        "max_tokens": self.max_tokens,
+                        "response_format": {"type": "json_object"},
+                        "messages": [
+                            {"role": "system", "content": self.system_prompt},
+                            {"role": "user", "content": user_msg},
+                        ],
+                    },
+                    timeout=self.timeout_sec,
+                )
+                resp.raise_for_status()
+                body = resp.json()
+                choices = body.get("choices") or []
+                if not choices:
+                    raise ValueError("LLM_NO_CHOICES: upstream response contained empty choices")
+                content = str((choices[0].get("message") or {}).get("content") or "")
+                parsed = self._extract_json_payload(content)
 
-        usage = body.get("usage", {})
-        p_tok = int(usage.get("prompt_tokens", 0))
-        c_tok = int(usage.get("completion_tokens", 0))
-        cost = (p_tok * self.input_cost_per_1m + c_tok * self.output_cost_per_1m) / 1_000_000.0
+                usage = body.get("usage", {})
+                p_tok = int(usage.get("prompt_tokens", 0))
+                c_tok = int(usage.get("completion_tokens", 0))
+                cost = (p_tok * self.input_cost_per_1m + c_tok * self.output_cost_per_1m) / 1_000_000.0
 
-        merged = {**current_params, **parsed.get("params", {})}
-        return PolicyProposal(
-            params=merged,
-            rationale=str(parsed.get("rationale", f"LLM repair iter {iteration}")),
-            prompt_tokens=p_tok,
-            completion_tokens=c_tok,
-            estimated_cost_usd=round(cost, 6),
-        )
+                merged = {**current_params, **parsed.get("params", {})}
+                return PolicyProposal(
+                    params=merged,
+                    rationale=str(parsed.get("rationale", f"LLM repair iter {iteration}")),
+                    prompt_tokens=p_tok,
+                    completion_tokens=c_tok,
+                    estimated_cost_usd=round(cost, 6),
+                )
+            except (requests.RequestException, TypeError, ValueError, json.JSONDecodeError) as exc:
+                last_err = exc
+                if attempt < self.max_retries and self.retry_backoff_sec > 0:
+                    time.sleep(self.retry_backoff_sec * attempt)
+
+        raise RuntimeError(
+            f"OpenAICompatLLMPolicy failed after {self.max_retries} attempts: {last_err}"
+        ) from last_err
