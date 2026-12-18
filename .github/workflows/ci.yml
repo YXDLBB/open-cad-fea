@@ -38,6 +38,12 @@ jobs:
       - name: Ruff lint check (0 warnings)
         run: uv run ruff check src tests
 
+      - name: Pyright static type check
+        run: uv run pyright
+
+      - name: Architecture & GPLv2 isolation invariants
+        run: uv run pytest tests/test_architecture_invariants.py -v --tb=short
+
       - name: Verify CLI environment & GPLv2 isolation
         run: uv run ocf env-check
 

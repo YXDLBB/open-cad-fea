@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "open-cad-fea"
-version = "0.5.0"
+version = "0.6.0"
 description = "Headless deterministic CAD + FEA + optimization kernel with GPL-isolated solver workers"
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -29,6 +29,7 @@ dependencies = [
 dev = [
     "pytest>=8.2.0",
     "ruff>=0.5.0",
+    "pyright>=1.1.380",
 ]
 
 [project.scripts]
@@ -41,7 +42,32 @@ packages = ["src/open_cad_fea"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v"
+markers = [
+    "unit: fast pure-Python / AST invariant / schema unit tests",
+    "fast: fast integration tests (< 5s)",
+    "fea: CalculiX / Gmsh finite-element verification tests",
+    "render: PyVista / Matplotlib headless rendering tests",
+    "slow: heavy FEA, Optuna, or multi-step integration tests",
+]
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "B905"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["open_cad_fea"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "basic"
+include = ["src", "tests"]
+exclude = ["src/open_cad_fea/viz/renderer.py", "src/open_cad_fea/cad/checks.py"]
+reportMissingTypeStubs = false
+reportPrivateImportUsage = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false

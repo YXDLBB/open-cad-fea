@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import build123d as b3d
+import pytest
 
 from open_cad_fea.cad.templates.l_bracket import (
     LBracketParams,
@@ -22,6 +23,8 @@ from open_cad_fea.schemas import (
     load_materials,
 )
 from open_cad_fea.viz.renderer import render_static_stress
+
+pytestmark = [pytest.mark.slow, pytest.mark.fea]
 
 
 def test_l_bracket_static_fea_end_to_end(tmp_path: Path) -> None:

@@ -89,7 +89,7 @@ def _check_keepin_interferences(shape: b3d.Shape, task: BenchmarkTask) -> float:
         keepin_solid = b3d.Pos(cx, cy, cz) * b3d.Box(dx, dy, dz)
         inter = shape & keepin_solid
         if inter is not None and not inter.is_empty:
-            total_vol += float(inter.volume)
+            total_vol += float(getattr(inter, "volume", 0.0))
     return total_vol
 
 

@@ -5,7 +5,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 from open_cad_fea.benchmarks.cantilever import run_analytical_cantilever_benchmark
+
+pytestmark = [pytest.mark.slow, pytest.mark.fea]
 
 
 def test_analytical_cantilever_isolated_worker_and_accuracy(tmp_path: Path) -> None:

@@ -5,8 +5,12 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 from open_cad_fea.optim.problems.l_bracket_problem import LBracketOptimizationProblem
 from open_cad_fea.optim.two_stage import run_two_stage_optimization
+
+pytestmark = [pytest.mark.slow, pytest.mark.fea]
 
 
 def test_two_stage_l_bracket_optimization_mini_run(tmp_path: Path) -> None:

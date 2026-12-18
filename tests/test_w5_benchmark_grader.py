@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import build123d as b3d
+import pytest
 
 from open_cad_fea.bench.catalog import export_v1_tasks_jsonl
 from open_cad_fea.bench.grader import (
@@ -17,6 +18,7 @@ from open_cad_fea.bench.grader import (
 from open_cad_fea.cad.templates.l_bracket import LBracketParams, build_l_bracket
 
 
+@pytest.mark.unit
 def test_tasks_v1_jsonl_schema_and_count(tmp_path: Path) -> None:
     jsonl_path = export_v1_tasks_jsonl(tmp_path / "tasks_v1.jsonl")
     tasks = load_tasks_jsonl(jsonl_path)
@@ -25,6 +27,8 @@ def test_tasks_v1_jsonl_schema_and_count(tmp_path: Path) -> None:
     assert {t.category for t in tasks} == {"l_bracket", "cantilever_fixture", "reducer_flange"}
 
 
+@pytest.mark.slow
+@pytest.mark.fea
 def test_fault_injection_blind_catches_100_percent(tmp_path: Path) -> None:
     """Inject 4 distinct fatal flaws and verify 100% catch rate + 0% false positive on valid ref."""
     tasks = {t.task_id: t for t in load_tasks_jsonl()}
@@ -69,6 +73,8 @@ def test_fault_injection_blind_catches_100_percent(tmp_path: Path) -> None:
     assert res_keepin.keepin_interference_mm3 > 1.0
 
 
+@pytest.mark.slow
+@pytest.mark.fea
 def test_sandboxed_script_grader_and_resumable_suite(tmp_path: Path) -> None:
     tasks = load_tasks_jsonl()
     t01 = tasks[0]

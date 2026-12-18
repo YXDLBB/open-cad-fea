@@ -39,8 +39,8 @@ class SurfaceSelector:
 
 
 def _bbox_overlap_volume(
-    a: tuple[float, float, float, float, float, float],
-    b: tuple[float, float, float, float, float, float],
+    a: tuple[float, ...],
+    b: tuple[float, ...],
 ) -> float:
     dx = max(0.0, min(a[3], b[3]) - max(a[0], b[0]))
     dy = max(0.0, min(a[4], b[4]) - max(a[1], b[1]))
@@ -322,7 +322,9 @@ def _main(argv: list[str]) -> int:
     payload: dict[str, Any] = json.loads(job_path.read_text(encoding="utf-8"))
 
     volumes = [VolumeSpec(**v) for v in payload["volumes"]]
-    surface_rules = [SurfaceRule(**r) for r in payload["surface_rules"]]
+    surface_rules: list[SurfaceSelector | SurfaceRule] = [
+        SurfaceRule(**r) for r in payload["surface_rules"]
+    ]
     refinements = (
         [BoxRefinement(**b) for b in payload["refinements"]]
         if payload.get("refinements")

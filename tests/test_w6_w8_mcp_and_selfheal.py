@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
@@ -34,7 +35,7 @@ async def _exercise_mcp_stdio(tmp_dir: Path) -> None:
 
         # 1. Valid tool call: list_benchmark_tasks
         tasks_res = await session.call_tool("list_benchmark_tasks", {})
-        tasks_json = json.loads(tasks_res.content[0].text)
+        tasks_json = json.loads(getattr(tasks_res.content[0], "text", ""))
         assert tasks_json["ok"] is True
         assert tasks_json["data"]["count"] == 15
 
@@ -47,7 +48,7 @@ async def _exercise_mcp_stdio(tmp_dir: Path) -> None:
                 "material_key": "AL_6061_T6",
             },
         )
-        bad_json = json.loads(bad_res.content[0].text)
+        bad_json = json.loads(getattr(bad_res.content[0], "text", ""))
         assert bad_json["ok"] is False
         assert bad_json["error_code"] == "ERR_INVALID_PARAMS"
 
@@ -56,7 +57,7 @@ async def _exercise_mcp_stdio(tmp_dir: Path) -> None:
             "evaluate_benchmark_candidate",
             {"task_id": "CFB-999", "params": {}},
         )
-        unk_json = json.loads(unk_res.content[0].text)
+        unk_json = json.loads(getattr(unk_res.content[0], "text", ""))
         assert unk_json["ok"] is False
         assert unk_json["error_code"] == "ERR_UNKNOWN_TASK"
 
@@ -70,16 +71,19 @@ async def _exercise_mcp_stdio(tmp_dir: Path) -> None:
                 "out_dir": str(tmp_dir / "mcp_cad"),
             },
         )
-        ok_json = json.loads(ok_res.content[0].text)
+        ok_json = json.loads(getattr(ok_res.content[0], "text", ""))
         assert ok_json["ok"] is True
         assert ok_json["data"]["geometry_check"]["passed"] is True
         assert Path(ok_json["data"]["step_path"]).exists()
 
 
+@pytest.mark.slow
 def test_mcp_stdio_server_end_to_end(tmp_path: Path) -> None:
     asyncio.run(_exercise_mcp_stdio(tmp_path))
 
 
+@pytest.mark.slow
+@pytest.mark.fea
 def test_closed_loop_self_healing_recovers_stress_and_keepin_failures(tmp_path: Path) -> None:
     tasks = {t.task_id: t for t in load_tasks_jsonl()}
 

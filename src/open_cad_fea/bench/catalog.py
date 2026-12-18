@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from open_cad_fea.bench.schema import BenchmarkTask, KeepInBoxSpec
 from open_cad_fea.cad.templates.cantilever_fixture import (
@@ -401,7 +402,7 @@ def build_v1_benchmark_tasks() -> list[BenchmarkTask]:
     # ------------------------------------------------------------------
     # Family 3: Robotic Reducer Adapter Flanges (CFB-011 .. CFB-015)
     # ------------------------------------------------------------------
-    def _r_rules(p_dict: dict[str, float]) -> tuple:
+    def _r_rules(p_dict: dict[str, Any]) -> tuple:
         r = reducer_flange_surface_rules(ReducerFlangeParams(**p_dict))
         return r[0], r[1]
 

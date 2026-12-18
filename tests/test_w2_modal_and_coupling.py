@@ -8,6 +8,7 @@ from pathlib import Path
 
 import build123d as b3d
 import numpy as np
+import pytest
 
 from open_cad_fea.benchmarks.analytical_suite import run_analytical_verification_suite
 from open_cad_fea.cad.templates.l_bracket import (
@@ -26,6 +27,8 @@ from open_cad_fea.schemas import (
     load_materials,
 )
 from open_cad_fea.viz.renderer import render_modal_mode
+
+pytestmark = [pytest.mark.slow, pytest.mark.fea]
 
 
 def test_four_physics_analytical_suite_all_under_5pct(tmp_path: Path) -> None:
